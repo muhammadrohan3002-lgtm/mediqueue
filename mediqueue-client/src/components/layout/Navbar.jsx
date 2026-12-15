@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { BookOpenCheck, Menu, Moon, Sun, X } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
+import { Button } from '../ui/Button';
 import { cn } from '../../lib/utils';
 
 export function Navbar() {
@@ -47,7 +48,7 @@ export function Navbar() {
             ))}
           </nav>
 
-          {/* Right Controls: Theme Toggle + Mobile Menu */}
+          {/* Right Controls: Theme Toggle + Auth Links + Mobile Menu */}
           <div className="flex items-center gap-2.5">
             <button
               type="button"
@@ -57,6 +58,17 @@ export function Navbar() {
             >
               {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
             </button>
+
+            <div className="hidden sm:flex items-center gap-2">
+              <Link to="/login">
+                <Button variant="outline" size="sm">
+                  Login
+                </Button>
+              </Link>
+              <Link to="/register">
+                <Button size="sm">Register</Button>
+              </Link>
+            </div>
 
             {/* Mobile Hamburger Button */}
             <button
@@ -86,6 +98,17 @@ export function Navbar() {
                 </NavLink>
               ))}
             </nav>
+
+            <div className="flex gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 sm:hidden">
+              <Link to="/login" onClick={() => setMobileOpen(false)} className="flex-1">
+                <Button variant="outline" className="w-full">
+                  Login
+                </Button>
+              </Link>
+              <Link to="/register" onClick={() => setMobileOpen(false)} className="flex-1">
+                <Button className="w-full">Register</Button>
+              </Link>
+            </div>
           </div>
         )}
       </div>
