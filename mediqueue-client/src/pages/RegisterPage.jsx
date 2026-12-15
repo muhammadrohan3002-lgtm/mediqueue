@@ -9,6 +9,7 @@ import { useDynamicTitle } from '../components/common/DynamicTitle';
 import { Card, CardContent } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Input, Label } from '../components/ui/Input';
+import { GoogleAuthButton } from '../components/auth/GoogleAuthButton';
 
 export function RegisterPage() {
   useDynamicTitle('Register');
@@ -76,8 +77,12 @@ export function RegisterPage() {
         password,
         confirmPassword,
       });
-      toast.success('Registration successful! Please log in with your credentials.');
-      navigate('/login');
+      setName('');
+      setEmail('');
+      setPassword('');
+      setConfirmPassword('');
+      toast.success('Registration successful! Please log in to continue.');
+      navigate('/login', { replace: true });
     } catch (err) {
       const msg = getErrorMessage(err, 'Registration failed. Please check your details.');
       setFormError(msg);
@@ -182,6 +187,8 @@ export function RegisterPage() {
                 </Button>
               </div>
             </form>
+
+            <GoogleAuthButton mode="register" disabled={submitting} onErrorMessage={setFormError} />
 
             <p className="mt-6 text-center text-sm text-slate-600 dark:text-slate-400">
               Already have an account?{' '}

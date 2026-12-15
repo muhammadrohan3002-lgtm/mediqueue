@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { googleLogout } from '@react-oauth/google';
 import { apiClient, TOKEN_STORAGE_KEY } from '../lib/api';
 
 const AuthContext = createContext(null);
@@ -24,6 +25,8 @@ export function AuthProvider({ children }) {
             _id: data._id,
             name: data.name,
             email: data.email,
+            ...(data.photoURL ? { photoURL: data.photoURL } : {}),
+            ...(data.googleId ? { googleId: data.googleId } : {}),
           });
         }
       } catch {
@@ -59,13 +62,41 @@ export function AuthProvider({ children }) {
     return data.user;
   }, []);
 
+  const registerWithGoogle = useCallback(async (credential) => {
+    const { data } = await apiClient.post('/auth/google', { credential, mode: 'register' });
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    try {
+      googleLogout();
+    } catch {
+      // Ignore if Google Identity script is not loaded
+    }
+    setUser(null);
+    return data;
+  }, []);
+
+  const loginWithGoogle = useCallback(async (credential) => {
+    const { data } = await apiClient.post('/auth/google', { credential });
+    if (data?.token) {
+      localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
+    }
+    setUser(data.user);
+    return data.user;
+  }, []);
+
   const logoutUser = useCallback(() => {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
+    try {
+      googleLogout();
+    } catch {
+      // Ignore if Google Identity script is not loaded
+    }
     setUser(null);
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, registerUser, loginUser, logoutUser }}>
+    <AuthContext.Provider
+      value={{ user, loading, registerUser, registerWithGoogle, loginUser, loginWithGoogle, logoutUser }}
+    >
       {children}
     </AuthContext.Provider>
   );

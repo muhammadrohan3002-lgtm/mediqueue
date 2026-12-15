@@ -1,5 +1,6 @@
 import { createBrowserRouter } from 'react-router-dom';
 import { RootLayout } from '../components/layout/RootLayout';
+import { GuestRoute } from './GuestRoute';
 import { HomePage } from '../pages/HomePage';
 import { TutorsPage } from '../pages/TutorsPage';
 import { LoginPage } from '../pages/LoginPage';
@@ -19,8 +20,22 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <HomePage /> },
       { path: 'tutors', element: <TutorsPage /> },
-      { path: 'login', element: <LoginPage /> },
-      { path: 'register', element: <RegisterPage /> },
+      {
+        path: 'login',
+        element: (
+          <GuestRoute>
+            <LoginPage />
+          </GuestRoute>
+        ),
+      },
+      {
+        path: 'register',
+        element: (
+          <GuestRoute>
+            <RegisterPage />
+          </GuestRoute>
+        ),
+      },
       { path: 'add-tutor', element: <AddTutorPage /> },
       { path: 'tutors/:id', element: <TutorDetailsPage /> },
       { path: 'my-tutors', element: <MyTutorsPage /> },

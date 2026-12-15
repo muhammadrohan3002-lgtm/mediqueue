@@ -9,6 +9,7 @@ import { useDynamicTitle } from '../components/common/DynamicTitle';
 import { Card, CardContent } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Input, Label } from '../components/ui/Input';
+import { GoogleAuthButton } from '../components/auth/GoogleAuthButton';
 
 export function LoginPage() {
   useDynamicTitle('Login');
@@ -122,6 +123,8 @@ export function LoginPage() {
                 </Button>
               </div>
             </form>
+
+            <GoogleAuthButton mode="login" disabled={submitting} onErrorMessage={setFormError} />
 
             <p className="mt-6 text-center text-sm text-slate-600 dark:text-slate-400">
               Don&apos;t have an account?{' '}
