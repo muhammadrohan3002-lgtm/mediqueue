@@ -3,12 +3,16 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { app, ensureReady } = require('../src/app');
+const { closeDB, getCollection, parseDbId } = require('../src/config/db');
 
 const TEST_DB_BACKUP = path.join(__dirname, '..', 'data', 'local-db.json');
 
 async function runTests() {
   let server;
   let originalLocalDb = null;
+  let testEmail = null;
+  let createdBookingId = null;
+  const createdTutorIds = [];
   if (fs.existsSync(TEST_DB_BACKUP)) {
     originalLocalDb = fs.readFileSync(TEST_DB_BACKUP, 'utf8');
   }
@@ -46,7 +50,66 @@ async function runTests() {
     assert.equal(searchRes.status, 200);
     assert.ok(searchRes.data.some((t) => t.tutorName.includes('Rafiqul')));
 
-    // 3. Add Tutor, My Tutors, Update Tutor
+    // 3. Auth: register validation, duplicate email rejection, login & /auth/me
+    testEmail = `student_${Date.now()}@mediqueue.test`;
+    const shortPwdReg = await api('/auth/register', {
+      method: 'POST',
+      body: { name: 'Test Student', email: testEmail, password: '123', confirmPassword: '123' },
+    });
+    assert.equal(shortPwdReg.status, 400);
+
+    const mismatchReg = await api('/auth/register', {
+      method: 'POST',
+      body: { name: 'Test Student', email: testEmail, password: 'password123', confirmPassword: 'password456' },
+    });
+    assert.equal(mismatchReg.status, 400);
+
+    const goodReg = await api('/auth/register', {
+      method: 'POST',
+      body: { name: 'Test Student', email: testEmail, password: 'password123', confirmPassword: 'password123' },
+    });
+    assert.equal(goodReg.status, 201);
+    assert.equal(goodReg.data.user.email, testEmail);
+    assert.equal(goodReg.data.user.passwordHash, undefined);
+    assert.equal(goodReg.data.user.password, undefined);
+
+    const dupReg = await api('/auth/register', {
+      method: 'POST',
+      body: { name: 'Test Student', email: testEmail, password: 'password123', confirmPassword: 'password123' },
+    });
+    assert.equal(dupReg.status, 409);
+
+    const badLogin = await api('/auth/login', {
+      method: 'POST',
+      body: { email: testEmail, password: 'wrongpassword' },
+    });
+    assert.equal(badLogin.status, 401);
+
+    const goodLogin = await api('/auth/login', {
+      method: 'POST',
+      body: { email: testEmail, password: 'password123' },
+    });
+    assert.equal(goodLogin.status, 200);
+    assert.ok(goodLogin.data.token);
+    assert.equal(goodLogin.data.user.email, testEmail);
+    assert.equal(goodLogin.data.user.passwordHash, undefined);
+    assert.equal(goodLogin.data.user.password, undefined);
+
+    const meRes = await fetch(`${baseUrl}/auth/me`, {
+      headers: { Authorization: `Bearer ${goodLogin.data.token}` },
+    });
+    const meData = await meRes.json();
+    assert.equal(meRes.status, 200);
+    assert.equal(meData.email, testEmail);
+    assert.equal(meData.passwordHash, undefined);
+
+    // Verify stored user document uses bcrypt hash and has no plain-text password
+    const storedUser = await getCollection('users').findOne({ email: testEmail });
+    assert.ok(storedUser);
+    assert.equal(storedUser.password, undefined);
+    assert.match(storedUser.passwordHash, /^\$2[aby]\$/);
+
+    // 4. Add Tutor, My Tutors, Update Tutor
     const todayStr = new Date().toISOString().slice(0, 10);
     const createTutor = await api('/tutors', {
       method: 'POST',
@@ -65,6 +128,7 @@ async function runTests() {
     });
     assert.equal(createTutor.status, 201);
     const createdId = createTutor.data.tutor._id;
+    createdTutorIds.push(createdId);
 
     const myTutors = await api('/my-tutors');
     assert.equal(myTutors.status, 200);
@@ -91,6 +155,7 @@ async function runTests() {
       },
     });
     assert.equal(bookLast.status, 201);
+    createdBookingId = bookLast.data.booking._id;
     assert.equal(bookLast.data.remainingSlots, 0);
     assert.match(bookLast.data.booking.sessionToken, /^MQ-[A-F0-9]{6}$/);
     assert.equal(bookLast.data.message, 'This session is fully booked. You can’t join at the moment.');
@@ -126,6 +191,7 @@ async function runTests() {
       },
     });
     assert.equal(futureTutor.status, 201);
+    createdTutorIds.push(futureTutor.data.tutor._id);
 
     const bookFuture = await api('/bookings', {
       method: 'POST',
@@ -155,7 +221,21 @@ async function runTests() {
 
     console.log('All MediQueue server integration tests passed!');
   } finally {
+    try {
+      if (testEmail) {
+        await getCollection('users').deleteOne({ email: testEmail }).catch(() => {});
+      }
+      if (createdBookingId) {
+        await getCollection('bookings').deleteOne({ _id: parseDbId(createdBookingId) }).catch(() => {});
+      }
+      for (const tid of createdTutorIds) {
+        await getCollection('tutors').deleteOne({ _id: parseDbId(tid) }).catch(() => {});
+      }
+    } catch {
+      // Ignore cleanup errors if DB was never initialized
+    }
     if (server) server.close();
+    await closeDB().catch(() => {});
     if (originalLocalDb !== null) {
       fs.writeFileSync(TEST_DB_BACKUP, originalLocalDb);
     } else if (fs.existsSync(TEST_DB_BACKUP)) {

@@ -1,13 +1,24 @@
 import { useState } from 'react';
-import { Link, NavLink } from 'react-router-dom';
-import { BookOpenCheck, Menu, Moon, Sun, X } from 'lucide-react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { BookOpenCheck, LogOut, Menu, Moon, Sun, User, X } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { Button } from '../ui/Button';
 import { cn } from '../../lib/utils';
 
 export function Navbar() {
+  const { user, logoutUser } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const handleLogout = () => {
+    logoutUser();
+    setMobileOpen(false);
+    toast.success('Signed out of MediQueue successfully.');
+    navigate('/');
+  };
 
   const navLinkClass = ({ isActive }) =>
     cn(
@@ -59,16 +70,29 @@ export function Navbar() {
               {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
             </button>
 
-            <div className="hidden sm:flex items-center gap-2">
-              <Link to="/login">
-                <Button variant="outline" size="sm">
-                  Login
+            {!user ? (
+              <div className="hidden sm:flex items-center gap-2">
+                <Link to="/login">
+                  <Button variant="outline" size="sm">
+                    Login
+                  </Button>
+                </Link>
+                <Link to="/register">
+                  <Button size="sm">Register</Button>
+                </Link>
+              </div>
+            ) : (
+              <div className="hidden sm:flex items-center gap-2.5">
+                <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-3 py-1.5 text-sm font-medium text-slate-700 dark:text-slate-200 max-w-[180px]">
+                  <User className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
+                  <span className="truncate">{user.name || user.email}</span>
+                </span>
+                <Button variant="outline" size="sm" onClick={handleLogout}>
+                  <LogOut className="h-4 w-4" />
+                  Logout
                 </Button>
-              </Link>
-              <Link to="/register">
-                <Button size="sm">Register</Button>
-              </Link>
-            </div>
+              </div>
+            )}
 
             {/* Mobile Hamburger Button */}
             <button
@@ -99,16 +123,29 @@ export function Navbar() {
               ))}
             </nav>
 
-            <div className="flex gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 sm:hidden">
-              <Link to="/login" onClick={() => setMobileOpen(false)} className="flex-1">
-                <Button variant="outline" className="w-full">
-                  Login
+            {!user ? (
+              <div className="flex gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 sm:hidden">
+                <Link to="/login" onClick={() => setMobileOpen(false)} className="flex-1">
+                  <Button variant="outline" className="w-full">
+                    Login
+                  </Button>
+                </Link>
+                <Link to="/register" onClick={() => setMobileOpen(false)} className="flex-1">
+                  <Button className="w-full">Register</Button>
+                </Link>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 sm:hidden">
+                <span className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-200 truncate">
+                  <User className="h-4 w-4 text-brand-600 dark:text-brand-400 shrink-0" />
+                  <span className="truncate">{user.name || user.email}</span>
+                </span>
+                <Button variant="outline" size="sm" onClick={handleLogout}>
+                  <LogOut className="h-4 w-4" />
+                  Logout
                 </Button>
-              </Link>
-              <Link to="/register" onClick={() => setMobileOpen(false)} className="flex-1">
-                <Button className="w-full">Register</Button>
-              </Link>
-            </div>
+              </div>
+            )}
           </div>
         )}
       </div>

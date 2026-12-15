@@ -7,6 +7,7 @@ const LOCAL_DB_PATH = path.join(__dirname, '..', '..', 'data', 'local-db.json');
 
 let mongoClient = null;
 let activeDb = null;
+let connectPromise = null;
 let usingLocalFallback = false;
 
 /**
@@ -26,7 +27,7 @@ function parseDbId(id) {
   if (!id) return null;
   const strId = String(id);
   if (usingLocalFallback) return strId;
-  return ObjectId.isValid(strId) ? new ObjectId(strId) : strId;
+  return /^[a-fA-F0-9]{24}$/.test(strId) && ObjectId.isValid(strId) ? new ObjectId(strId) : strId;
 }
 
 /**
@@ -101,7 +102,7 @@ function sortDocs(docs, sortSpec = {}) {
 function readLocalStore() {
   if (!fs.existsSync(LOCAL_DB_PATH)) {
     fs.mkdirSync(path.dirname(LOCAL_DB_PATH), { recursive: true });
-    fs.writeFileSync(LOCAL_DB_PATH, JSON.stringify({ tutors: [], bookings: [] }, null, 2));
+    fs.writeFileSync(LOCAL_DB_PATH, JSON.stringify({ tutors: [], bookings: [], users: [] }, null, 2));
   }
   const raw = fs.readFileSync(LOCAL_DB_PATH, 'utf8');
   return JSON.parse(raw);
@@ -227,35 +228,71 @@ class LocalCollection {
 
 /**
  * Connects to MongoDB if `MONGODB_URI` is set, otherwise initializes the local store.
- * Safe for repeated calls across serverless cold/warm invocations.
+ * Reuses active connections and in-flight connection promises across invocations.
  */
 async function connectDB() {
   if (activeDb) {
     return { db: activeDb, isLocalFallback: usingLocalFallback };
   }
 
-  const uri = (process.env.MONGODB_URI || '').trim();
-  const dbName = (process.env.DB_NAME || 'mediqueueDB').trim();
-
-  if (uri) {
-    mongoClient = new MongoClient(uri, {
-      serverApi: {
-        version: ServerApiVersion.v1,
-        strict: true,
-        deprecationErrors: true,
-      },
-    });
-    await mongoClient.connect();
-    activeDb = mongoClient.db(dbName);
-    usingLocalFallback = false;
-    return { db: activeDb, isLocalFallback: false };
+  if (connectPromise) {
+    return connectPromise;
   }
 
-  usingLocalFallback = true;
-  activeDb = {
-    collection: (name) => new LocalCollection(name),
-  };
-  return { db: activeDb, isLocalFallback: true };
+  connectPromise = (async () => {
+    const uri = (process.env.MONGODB_URI || '').trim();
+    const dbName = (process.env.DB_NAME || 'mediqueueDB').trim();
+
+    if (uri) {
+      const client = new MongoClient(uri, {
+        serverApi: {
+          version: ServerApiVersion.v1,
+          strict: true,
+          deprecationErrors: true,
+        },
+        maxPoolSize: 10,
+        serverSelectionTimeoutMS: 10000,
+      });
+
+      try {
+        await client.connect();
+        const db = client.db(dbName);
+        await db.command({ ping: 1 });
+        await db.collection('users').createIndex({ email: 1 }, { unique: true });
+        mongoClient = client;
+        activeDb = db;
+        usingLocalFallback = false;
+        return { db: activeDb, isLocalFallback: false };
+      } catch (err) {
+        await client.close().catch(() => {});
+        mongoClient = null;
+        activeDb = null;
+        throw err;
+      }
+    }
+
+    usingLocalFallback = true;
+    activeDb = {
+      collection: (name) => new LocalCollection(name),
+    };
+    return { db: activeDb, isLocalFallback: true };
+  })();
+
+  try {
+    return await connectPromise;
+  } finally {
+    connectPromise = null;
+  }
+}
+
+async function closeDB() {
+  if (mongoClient) {
+    await mongoClient.close();
+  }
+  mongoClient = null;
+  activeDb = null;
+  connectPromise = null;
+  usingLocalFallback = false;
 }
 
 function getCollection(name) {
@@ -271,6 +308,7 @@ function isLocalDbMode() {
 
 module.exports = {
   connectDB,
+  closeDB,
   getCollection,
   parseDbId,
   serializeDoc,

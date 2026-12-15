@@ -3,6 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const { connectDB, isLocalDbMode } = require('./config/db');
 const { ensureSeedData } = require('./data/seedTutors');
+const authRoutes = require('./routes/authRoutes');
 const tutorRoutes = require('./routes/tutorRoutes');
 const bookingRoutes = require('./routes/bookingRoutes');
 
@@ -38,7 +39,10 @@ async function ensureReady() {
     initPromise = (async () => {
       await connectDB();
       await ensureSeedData();
-    })();
+    })().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
   }
   return initPromise;
 }
@@ -66,6 +70,7 @@ app.get('/health', (req, res) => {
   res.json({ ok: true, databaseMode: isLocalDbMode() ? 'local-fallback' : 'mongodb' });
 });
 
+app.use(authRoutes);
 app.use(tutorRoutes);
 app.use(bookingRoutes);
 
@@ -74,7 +79,7 @@ app.use((req, res) => {
 });
 
 app.use((err, req, res, next) => {
-  console.error('[MediQueue Server Error]', err);
+  console.error('[MediQueue Server Error]', err.message);
   res.status(err.status || 500).json({
     message: err.message || 'Internal server error.',
   });
