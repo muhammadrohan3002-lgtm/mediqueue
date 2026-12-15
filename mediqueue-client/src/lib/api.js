@@ -1,0 +1,33 @@
+import axios from 'axios';
+
+export const apiClient = axios.create({
+  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000',
+  headers: {
+    'Content-Type': 'application/json',
+  },
+});
+
+/**
+ * Extracts a friendly error message from Axios or standard errors.
+ */
+export function getErrorMessage(error, fallback = 'Something went wrong. Please try again.') {
+  if (error?.response?.data?.message) return error.response.data.message;
+  if (error?.message) return error.message;
+  return fallback;
+}
+
+/**
+ * Uploads an image file to ImgBB when `VITE_IMGBB_API_KEY` is configured.
+ */
+export async function uploadImageToImgBB(file) {
+  const apiKey = import.meta.env.VITE_IMGBB_API_KEY;
+  if (!apiKey) {
+    throw new Error('ImgBB API key is not configured in .env. Please paste an ImgBB/PostImage URL directly.');
+  }
+  const formData = new FormData();
+  formData.append('image', file);
+  const response = await axios.post(`https://api.imgbb.com/1/upload?key=${apiKey}`, formData);
+  const url = response?.data?.data?.display_url || response?.data?.data?.url;
+  if (!url) throw new Error('Failed to retrieve uploaded image URL from ImgBB.');
+  return url;
+}
