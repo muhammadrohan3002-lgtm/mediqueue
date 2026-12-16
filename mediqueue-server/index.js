@@ -3,7 +3,7 @@ const { app, ensureReady } = require('./src/app');
 
 const port = process.env.PORT || 5000;
 
-if (require.main === module) {
+if (require.main === module && !process.env.VERCEL && !process.env.NOW_REGION) {
   ensureReady()
     .then(() => {
       app.listen(port, () => {

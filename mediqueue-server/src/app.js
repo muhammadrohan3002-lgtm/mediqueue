@@ -9,41 +9,63 @@ const bookingRoutes = require('./routes/bookingRoutes');
 
 const app = express();
 
-const allowedOrigins = (process.env.ALLOWED_ORIGINS || process.env.CLIENT_URL || '')
-  .split(',')
-  .map((o) => o.trim())
-  .filter(Boolean);
-
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-      // Allow localhost ports during local development
-      if (/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)) {
-        return callback(null, true);
-      }
-      return callback(new Error('Not allowed by CORS'));
-    },
-    credentials: true,
-  })
+const allowedOrigins = Array.from(
+  new Set(
+    [process.env.CLIENT_URL, process.env.ALLOWED_ORIGINS]
+      .filter(Boolean)
+      .flatMap((entry) => entry.split(','))
+      .map((origin) => origin.trim().replace(/\/+$/, ''))
+      .filter(Boolean)
+  )
 );
 
+const corsOptions = {
+  origin: (origin, callback) => {
+    const normalizedOrigin = origin ? origin.replace(/\/+$/, '') : '';
+    if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(normalizedOrigin)) {
+      return callback(null, true);
+    }
+    // Allow localhost ports during local development
+    if (/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(normalizedOrigin)) {
+      return callback(null, true);
+    }
+    const corsError = new Error('Not allowed by CORS');
+    corsError.status = 403;
+    return callback(corsError);
+  },
+  credentials: true,
+};
+
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
+
 app.use(express.json());
+
+app.get('/favicon.ico', (req, res) => {
+  res.status(204).end();
+});
 
 let initPromise = null;
 
 async function ensureReady() {
-  if (!initPromise) {
-    initPromise = (async () => {
+  if (initPromise) {
+    try {
+      await initPromise;
       await connectDB();
-      await ensureSeedData();
-    })().catch((err) => {
+      return;
+    } catch {
       initPromise = null;
-      throw err;
-    });
+    }
   }
+
+  initPromise = (async () => {
+    await connectDB();
+    await ensureSeedData();
+  })().catch((err) => {
+    initPromise = null;
+    throw err;
+  });
+
   return initPromise;
 }
 

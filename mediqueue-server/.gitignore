@@ -1,5 +1,8 @@
 node_modules/
 .env
-data/local-db.json
+.env.*
+!.env.example
+data/
 *.log
 .DS_Store
+.vercel

@@ -2,9 +2,10 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { OAuth2Client } = require('google-auth-library');
 const { app, ensureReady } = require('../src/app');
-const { closeDB, getCollection, parseDbId } = require('../src/config/db');
+const { closeDB, getCollection, parseDbId, isProductionOrServerless } = require('../src/config/db');
 
 const TEST_DB_BACKUP = path.join(__dirname, '..', 'data', 'local-db.json');
 
@@ -13,6 +14,7 @@ async function runTests() {
   let originalLocalDb = null;
   let testEmail = null;
   let googleOnlyEmail = null;
+  let otherUserToken = null;
   let createdBookingId = null;
   const createdTutorIds = [];
   const originalVerifyIdToken = OAuth2Client.prototype.verifyIdToken;
@@ -44,6 +46,9 @@ async function runTests() {
     const health = await api('/health');
     assert.equal(health.status, 200);
     assert.equal(health.data.ok, true);
+    if ((process.env.MONGODB_URI || '').trim()) {
+      assert.equal(health.data.databaseMode, 'mongodb');
+    }
 
     const featured = await api('/tutors?limit=6');
     assert.equal(featured.status, 200);
@@ -411,6 +416,73 @@ async function runTests() {
     assert.equal(del1.status, 200);
     const del2 = await api(`/tutors/${futureTutor.data.tutor._id}`, { method: 'DELETE', token });
     assert.equal(del2.status, 200);
+
+    // 12. Verify Vercel/production never creates data/ or uses local fallback
+    assert.equal(isProductionOrServerless(), false, 'Local test runner should not detect Vercel/production by default');
+    const prodGuardScript = `
+      const assert = require('node:assert/strict');
+      const fs = require('node:fs');
+      const originalMkdirSync = fs.mkdirSync;
+      fs.mkdirSync = () => {
+        throw new Error('fs.mkdirSync must never be called in production/serverless');
+      };
+      const { connectDB, isProductionOrServerless } = require('./src/config/db');
+      const { ensureReady } = require('./src/app');
+      (async () => {
+        assert.equal(isProductionOrServerless(), true);
+        await assert.rejects(connectDB(), /MONGODB_URI is required/i);
+        await assert.rejects(ensureReady(), /MONGODB_URI is required/i);
+        fs.mkdirSync = originalMkdirSync;
+      })().catch((err) => {
+        console.error(err);
+        process.exit(1);
+      });
+    `;
+    const subEnv = { ...process.env, NODE_ENV: 'production', VERCEL: '1', MONGODB_URI: '' };
+    execFileSync(process.execPath, ['-e', prodGuardScript], {
+      cwd: path.join(__dirname, '..'),
+      env: subEnv,
+      stdio: 'pipe',
+    });
+
+    // Simulate dotenv + empty MONGODB_URI check by verifying localDb also blocks production
+    const localDbGuardScript = `
+      const assert = require('node:assert/strict');
+      const { createLocalDatabase } = require('./src/config/localDb');
+      assert.throws(() => createLocalDatabase(), /disabled in production\\/serverless/i);
+    `;
+    execFileSync(process.execPath, ['-e', localDbGuardScript], {
+      cwd: path.join(__dirname, '..'),
+      env: subEnv,
+      stdio: 'pipe',
+    });
+
+    // Simulate Vercel HTTP request handling when MONGODB_URI is missing (returns 500 JSON, never ENOENT mkdir)
+    const serverlessRequestScript = `
+      const assert = require('node:assert/strict');
+      const http = require('node:http');
+      const app = require('./index.js');
+      (async () => {
+        const srv = http.createServer(app);
+        await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+        const { port } = srv.address();
+        const res = await fetch('http://127.0.0.1:' + port + '/tutors?limit=6');
+        const body = await res.json();
+        assert.equal(res.status, 500);
+        assert.match(body.message, /MONGODB_URI is required/i);
+        assert.equal(body.message.includes('mkdir'), false);
+        srv.close();
+      })().catch((err) => {
+        console.error(err);
+        process.exit(1);
+      });
+    `;
+    // Pass non-existent DOTENV_CONFIG_PATH or run with MONGODB_URI='' (dotenv does not overwrite existing env vars)
+    execFileSync(process.execPath, ['-e', serverlessRequestScript], {
+      cwd: path.join(__dirname, '..'),
+      env: subEnv,
+      stdio: 'pipe',
+    });
 
     console.log('All MediQueue server integration tests passed!');
   } finally {
