@@ -43,12 +43,12 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
-  const registerUser = useCallback(async ({ name, email, password, confirmPassword }) => {
+  const registerUser = useCallback(async ({ name, email, photoURL, password }) => {
     const { data } = await apiClient.post('/auth/register', {
       name,
       email,
+      photoURL,
       password,
-      confirmPassword,
     });
     return data;
   }, []);
@@ -62,20 +62,17 @@ export function AuthProvider({ children }) {
     return data.user;
   }, []);
 
-  const registerWithGoogle = useCallback(async (credential) => {
-    const { data } = await apiClient.post('/auth/google', { credential, mode: 'register' });
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
-    try {
-      googleLogout();
-    } catch {
-      // Ignore if Google Identity script is not loaded
-    }
-    setUser(null);
-    return data;
-  }, []);
-
   const loginWithGoogle = useCallback(async (credential) => {
     const { data } = await apiClient.post('/auth/google', { credential });
+    if (data?.token) {
+      localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
+    }
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  const updateUserProfile = useCallback(async ({ name, photoURL }) => {
+    const { data } = await apiClient.patch('/auth/profile', { name, photoURL });
     if (data?.token) {
       localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
     }
@@ -95,7 +92,15 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, registerUser, registerWithGoogle, loginUser, loginWithGoogle, logoutUser }}
+      value={{
+        user,
+        loading,
+        registerUser,
+        loginUser,
+        loginWithGoogle,
+        updateUserProfile,
+        logoutUser,
+      }}
     >
       {children}
     </AuthContext.Provider>

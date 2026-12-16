@@ -1,6 +1,7 @@
 import { createBrowserRouter } from 'react-router-dom';
 import { RootLayout } from '../components/layout/RootLayout';
 import { GuestRoute } from './GuestRoute';
+import { PrivateRoute } from './PrivateRoute';
 import { HomePage } from '../pages/HomePage';
 import { TutorsPage } from '../pages/TutorsPage';
 import { LoginPage } from '../pages/LoginPage';
@@ -9,6 +10,7 @@ import { AddTutorPage } from '../pages/AddTutorPage';
 import { TutorDetailsPage } from '../pages/TutorDetailsPage';
 import { MyTutorsPage } from '../pages/MyTutorsPage';
 import { MyBookedSessionsPage } from '../pages/MyBookedSessionsPage';
+import { ProfilePage } from '../pages/ProfilePage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { ErrorPage } from '../pages/ErrorPage';
 
@@ -36,10 +38,46 @@ export const router = createBrowserRouter([
           </GuestRoute>
         ),
       },
-      { path: 'add-tutor', element: <AddTutorPage /> },
-      { path: 'tutors/:id', element: <TutorDetailsPage /> },
-      { path: 'my-tutors', element: <MyTutorsPage /> },
-      { path: 'my-bookings', element: <MyBookedSessionsPage /> },
+      {
+        path: 'add-tutor',
+        element: (
+          <PrivateRoute>
+            <AddTutorPage />
+          </PrivateRoute>
+        ),
+      },
+      {
+        path: 'tutors/:id',
+        element: (
+          <PrivateRoute>
+            <TutorDetailsPage />
+          </PrivateRoute>
+        ),
+      },
+      {
+        path: 'my-tutors',
+        element: (
+          <PrivateRoute>
+            <MyTutorsPage />
+          </PrivateRoute>
+        ),
+      },
+      {
+        path: 'my-bookings',
+        element: (
+          <PrivateRoute>
+            <MyBookedSessionsPage />
+          </PrivateRoute>
+        ),
+      },
+      {
+        path: 'profile',
+        element: (
+          <PrivateRoute>
+            <ProfilePage />
+          </PrivateRoute>
+        ),
+      },
     ],
   },
   {

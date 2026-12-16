@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PlusCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useAuth } from '../context/AuthContext';
 import { useDynamicTitle } from '../components/common/DynamicTitle';
 import { apiClient, getErrorMessage } from '../lib/api';
 import { SUBJECT_OPTIONS, toLocalDateKey } from '../lib/utils';
@@ -26,6 +27,7 @@ function createInitialFormState() {
 
 export function AddTutorPage() {
   useDynamicTitle('Add Tutor');
+  const { user } = useAuth();
   const navigate = useNavigate();
 
   const [form, setForm] = useState(createInitialFormState);
@@ -45,6 +47,7 @@ export function AddTutorPage() {
         hourlyFee: Number(form.hourlyFee),
         totalSlot: parseInt(form.totalSlot, 10),
         sessionStartDate: toLocalDateKey(form.sessionStartDate),
+        creatorName: user?.name || user?.email,
       };
       await apiClient.post('/tutors', payload);
       toast.success('Tutor session published successfully!');
@@ -74,7 +77,10 @@ export function AddTutorPage() {
           <form onSubmit={handleSubmit} className="space-y-6">
             <TutorFormFields form={form} setForm={setForm} idPrefix="add-tutor" />
 
-            <div className="flex flex-wrap items-center justify-end gap-4 border-t border-slate-200 dark:border-slate-800 pt-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 dark:border-slate-800 pt-6">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Publishing as <strong className="text-slate-700 dark:text-slate-200">{user?.email}</strong>
+              </p>
               <Button type="submit" disabled={submitting} size="lg">
                 <PlusCircle className="h-4 w-4" />
                 {submitting ? 'Publishing Tutor...' : 'Publish Tutor'}

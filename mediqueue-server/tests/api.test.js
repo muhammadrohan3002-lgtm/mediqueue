@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const { OAuth2Client } = require('google-auth-library');
 const { app, ensureReady } = require('../src/app');
 const { closeDB, getCollection, parseDbId } = require('../src/config/db');
 
@@ -11,8 +12,10 @@ async function runTests() {
   let server;
   let originalLocalDb = null;
   let testEmail = null;
+  let googleOnlyEmail = null;
   let createdBookingId = null;
   const createdTutorIds = [];
+  const originalVerifyIdToken = OAuth2Client.prototype.verifyIdToken;
   if (fs.existsSync(TEST_DB_BACKUP)) {
     originalLocalDb = fs.readFileSync(TEST_DB_BACKUP, 'utf8');
   }
@@ -28,6 +31,7 @@ async function runTests() {
       const res = await fetch(`${baseUrl}${route}`, {
         headers: {
           'Content-Type': 'application/json',
+          ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
         },
         method: options.method || 'GET',
         body: options.body ? JSON.stringify(options.body) : undefined,
@@ -50,58 +54,85 @@ async function runTests() {
     assert.equal(searchRes.status, 200);
     assert.ok(searchRes.data.some((t) => t.tutorName.includes('Rafiqul')));
 
-    // 3. Auth: register validation, duplicate email rejection, login & /auth/me
+    // 3. Unauthorized private route checks (401)
+    const unauthMyTutors = await api('/my-tutors');
+    assert.equal(unauthMyTutors.status, 401);
+    const unauthBookings = await api('/bookings');
+    assert.equal(unauthBookings.status, 401);
+
+    // 4. Auth: uppercase/lowercase/length password validation, duplicate email, login, /auth/me, /auth/profile
     testEmail = `student_${Date.now()}@mediqueue.test`;
+    const noUpperReg = await api('/auth/register', {
+      method: 'POST',
+      body: { name: 'Test Student', email: testEmail, photoURL: '', password: 'password123' },
+    });
+    assert.equal(noUpperReg.status, 400);
+
+    const noLowerReg = await api('/auth/register', {
+      method: 'POST',
+      body: { name: 'Test Student', email: testEmail, photoURL: '', password: 'PASSWORD123' },
+    });
+    assert.equal(noLowerReg.status, 400);
+
     const shortPwdReg = await api('/auth/register', {
       method: 'POST',
-      body: { name: 'Test Student', email: testEmail, password: '123', confirmPassword: '123' },
+      body: { name: 'Test Student', email: testEmail, photoURL: '', password: 'Ab1' },
     });
     assert.equal(shortPwdReg.status, 400);
 
-    const mismatchReg = await api('/auth/register', {
-      method: 'POST',
-      body: { name: 'Test Student', email: testEmail, password: 'password123', confirmPassword: 'password456' },
-    });
-    assert.equal(mismatchReg.status, 400);
-
     const goodReg = await api('/auth/register', {
       method: 'POST',
-      body: { name: 'Test Student', email: testEmail, password: 'password123', confirmPassword: 'password123' },
+      body: {
+        name: 'Test Student',
+        email: testEmail,
+        photoURL: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200',
+        password: 'Password123',
+      },
     });
     assert.equal(goodReg.status, 201);
+    assert.equal(goodReg.data.message, 'Registration successful! Please log in to continue.');
+    assert.equal(goodReg.data.token, undefined);
     assert.equal(goodReg.data.user.email, testEmail);
     assert.equal(goodReg.data.user.passwordHash, undefined);
     assert.equal(goodReg.data.user.password, undefined);
 
     const dupReg = await api('/auth/register', {
       method: 'POST',
-      body: { name: 'Test Student', email: testEmail, password: 'password123', confirmPassword: 'password123' },
+      body: { name: 'Test Student', email: testEmail, password: 'Password123' },
     });
     assert.equal(dupReg.status, 409);
 
     const badLogin = await api('/auth/login', {
       method: 'POST',
-      body: { email: testEmail, password: 'wrongpassword' },
+      body: { email: testEmail, password: 'WrongPassword1' },
     });
     assert.equal(badLogin.status, 401);
 
     const goodLogin = await api('/auth/login', {
       method: 'POST',
-      body: { email: testEmail, password: 'password123' },
+      body: { email: testEmail, password: 'Password123' },
     });
     assert.equal(goodLogin.status, 200);
     assert.ok(goodLogin.data.token);
+    let token = goodLogin.data.token;
     assert.equal(goodLogin.data.user.email, testEmail);
     assert.equal(goodLogin.data.user.passwordHash, undefined);
     assert.equal(goodLogin.data.user.password, undefined);
 
-    const meRes = await fetch(`${baseUrl}/auth/me`, {
-      headers: { Authorization: `Bearer ${goodLogin.data.token}` },
-    });
-    const meData = await meRes.json();
+    const meRes = await api('/auth/me', { token });
     assert.equal(meRes.status, 200);
-    assert.equal(meData.email, testEmail);
-    assert.equal(meData.passwordHash, undefined);
+    assert.equal(meRes.data.email, testEmail);
+    assert.equal(meRes.data.passwordHash, undefined);
+
+    const profileRes = await api('/auth/profile', {
+      method: 'PATCH',
+      token,
+      body: { name: 'Updated Student', photoURL: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=300' },
+    });
+    assert.equal(profileRes.status, 200);
+    assert.equal(profileRes.data.user.name, 'Updated Student');
+    assert.ok(profileRes.data.token);
+    token = profileRes.data.token;
 
     // Verify stored user document uses bcrypt hash and has no plain-text password
     const storedUser = await getCollection('users').findOne({ email: testEmail });
@@ -109,10 +140,145 @@ async function runTests() {
     assert.equal(storedUser.password, undefined);
     assert.match(storedUser.passwordHash, /^\$2[aby]\$/);
 
-    // 4. Add Tutor, My Tutors, Update Tutor
+    // 3b. Google Auth: invalid token rejection (real OAuth2Client.verifyIdToken)
+    const missingGoogleCred = await api('/auth/google', { method: 'POST', body: {} });
+    assert.equal(missingGoogleCred.status, 400);
+
+    const invalidGoogleRes = await api('/auth/google', {
+      method: 'POST',
+      body: { credential: 'not-a-valid-google-id-token' },
+    });
+    assert.equal(invalidGoogleRes.status, 401);
+
+    // 3c. Google Auth: unverified email rejection, new Google user, existing Google login, & email linking
+    const testGoogleClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+    assert.ok(testGoogleClientId, 'GOOGLE_CLIENT_ID must be set in .env to run Google auth tests');
+
+    googleOnlyEmail = `google_user_${Date.now()}@mediqueue.test`;
+    const googleSub = `google-sub-${Date.now()}`;
+    const linkedGoogleSub = `google-linked-sub-${Date.now()}`;
+
+    const payloadByToken = {
+      'mock-unverified-token': {
+        sub: 'unverified-sub',
+        email: `unverified_${Date.now()}@mediqueue.test`,
+        email_verified: false,
+        name: 'Unverified User',
+        aud: testGoogleClientId,
+      },
+      'mock-wrong-aud-token': {
+        sub: 'wrong-aud-sub',
+        email: `wrongaud_${Date.now()}@mediqueue.test`,
+        email_verified: true,
+        name: 'Wrong Aud',
+        aud: 'wrong-client-id.apps.googleusercontent.com',
+      },
+      'mock-new-google-token': {
+        sub: googleSub,
+        email: googleOnlyEmail,
+        email_verified: true,
+        name: 'Google Student',
+        picture: 'https://lh3.googleusercontent.com/a/test-avatar',
+        aud: testGoogleClientId,
+      },
+      'mock-link-existing-token': {
+        sub: linkedGoogleSub,
+        email: testEmail,
+        email_verified: true,
+        name: 'Linked Student',
+        picture: 'https://lh3.googleusercontent.com/a/linked-avatar',
+        aud: testGoogleClientId,
+      },
+    };
+
+    OAuth2Client.prototype.verifyIdToken = async function ({ idToken, audience }) {
+      const payload = payloadByToken[idToken];
+      if (!payload || payload.aud !== audience) {
+        throw new Error('Invalid token signature or audience');
+      }
+      return { getPayload: () => payload };
+    };
+
+    try {
+      const unverifiedRes = await api('/auth/google', {
+        method: 'POST',
+        body: { credential: 'mock-unverified-token' },
+      });
+      assert.equal(unverifiedRes.status, 403);
+
+      const wrongAudRes = await api('/auth/google', {
+        method: 'POST',
+        body: { credential: 'mock-wrong-aud-token' },
+      });
+      assert.equal(wrongAudRes.status, 401);
+
+      // New Google user registration/login (issues JWT and redirects to Home per spec)
+      const newGoogleRes = await api('/auth/google', {
+        method: 'POST',
+        body: { credential: 'mock-new-google-token' },
+      });
+      assert.equal(newGoogleRes.status, 200);
+      assert.ok(newGoogleRes.data.token);
+      assert.equal(newGoogleRes.data.user.email, googleOnlyEmail);
+      assert.equal(newGoogleRes.data.user.googleId, googleSub);
+      assert.equal(newGoogleRes.data.user.passwordHash, undefined);
+
+      const storedGoogleUser = await getCollection('users').findOne({ email: googleOnlyEmail });
+      assert.ok(storedGoogleUser);
+      assert.equal(storedGoogleUser.googleId, googleSub);
+      assert.equal(storedGoogleUser.credential, undefined);
+      assert.equal(storedGoogleUser.idToken, undefined);
+
+      // Existing Google user login (must issue JWT and reuse same account, no duplicate)
+      const existingGoogleRes = await api('/auth/google', {
+        method: 'POST',
+        body: { credential: 'mock-new-google-token' },
+      });
+      assert.equal(existingGoogleRes.status, 200);
+      assert.ok(existingGoogleRes.data.token);
+      assert.equal(existingGoogleRes.data.user._id, newGoogleRes.data.user._id);
+      const googleCount = await getCollection('users').countDocuments({ email: googleOnlyEmail });
+      assert.equal(googleCount, 1);
+
+      // Authenticated GET /auth/me for Google user
+      const googleMeRes = await api('/auth/me', { token: existingGoogleRes.data.token });
+      assert.equal(googleMeRes.status, 200);
+      assert.equal(googleMeRes.data.email, googleOnlyEmail);
+      assert.equal(googleMeRes.data.googleId, googleSub);
+      assert.equal(googleMeRes.data.passwordHash, undefined);
+
+      // Link existing email/password account when verified Google email matches
+      const linkRes = await api('/auth/google', {
+        method: 'POST',
+        body: { credential: 'mock-link-existing-token' },
+      });
+      assert.equal(linkRes.status, 200);
+      assert.equal(linkRes.data.user._id, goodLogin.data.user._id);
+      assert.equal(linkRes.data.user.googleId, linkedGoogleSub);
+      assert.equal(linkRes.data.user.passwordHash, undefined);
+
+      const linkedDbUser = await getCollection('users').findOne({ email: testEmail });
+      assert.equal(linkedDbUser.passwordHash, storedUser.passwordHash, 'passwordHash must not be overwritten');
+      assert.equal(linkedDbUser.googleId, linkedGoogleSub);
+
+      // Verify existing email/password login still works after linking Google
+      const postLinkLogin = await api('/auth/login', {
+        method: 'POST',
+        body: { email: testEmail, password: 'Password123' },
+      });
+      assert.equal(postLinkLogin.status, 200);
+      assert.ok(postLinkLogin.data.token);
+      token = postLinkLogin.data.token;
+      otherUserToken = existingGoogleRes.data.token;
+    } finally {
+      OAuth2Client.prototype.verifyIdToken = originalVerifyIdToken;
+    }
+
+    // 5. Add Tutor, My Tutors, Update Tutor (JWT protected + ownership check)
     const todayStr = new Date().toISOString().slice(0, 10);
     const createTutor = await api('/tutors', {
       method: 'POST',
+      token,
       body: {
         tutorName: 'Prof. Zaman Kabir',
         photo: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400',
@@ -130,42 +296,59 @@ async function runTests() {
     const createdId = createTutor.data.tutor._id;
     createdTutorIds.push(createdId);
 
-    const myTutors = await api('/my-tutors');
+    const myTutors = await api('/my-tutors', { token });
     assert.equal(myTutors.status, 200);
     assert.ok(myTutors.data.some((t) => t._id === createdId));
 
-    const tutorDetails = await api(`/tutors/${createdId}`);
+    const otherMyTutors = await api('/my-tutors', { token: otherUserToken });
+    assert.equal(otherMyTutors.status, 200);
+    assert.equal(otherMyTutors.data.some((t) => t._id === createdId), false);
+
+    const forbiddenDelete = await api(`/tutors/${createdId}`, { method: 'DELETE', token: otherUserToken });
+    assert.equal(forbiddenDelete.status, 403);
+
+    const tutorDetails = await api(`/tutors/${createdId}`, { token });
     assert.equal(tutorDetails.status, 200);
     assert.equal(tutorDetails.data._id, createdId);
 
-    // 4. Date filter $gte / $lte
+    // 6. Date filter $gte / $lte
     const dateFiltered = await api(`/tutors?startDate=${todayStr}&endDate=${todayStr}`);
     assert.equal(dateFiltered.status, 200);
     assert.ok(dateFiltered.data.some((t) => t._id === createdId));
 
-    // 5. Book last slot -> decrements to 0 and shows full message
+    // 7. Book last slot -> decrements to 0 and shows full message
     const bookLast = await api('/bookings', {
       method: 'POST',
+      token,
       body: {
         tutorId: createdId,
-        studentName: 'Test Student',
-        studentEmail: 'student@example.com',
+        studentName: 'Updated Student',
         phone: '+8801700000000',
         clientDate: todayStr,
       },
     });
     assert.equal(bookLast.status, 201);
     createdBookingId = bookLast.data.booking._id;
+    assert.equal(bookLast.data.booking.studentEmail, testEmail);
     assert.equal(bookLast.data.remainingSlots, 0);
     assert.match(bookLast.data.booking.sessionToken, /^MQ-[A-F0-9]{6}$/);
     assert.equal(bookLast.data.message, 'This session is fully booked. You can’t join at the moment.');
 
-    // 6. Booking when totalSlot === 0 is blocked
+    const myBookings = await api('/bookings', { token });
+    assert.equal(myBookings.status, 200);
+    assert.ok(myBookings.data.some((b) => b._id === createdBookingId));
+
+    const otherBookings = await api('/bookings', { token: otherUserToken });
+    assert.equal(otherBookings.status, 200);
+    assert.equal(otherBookings.data.some((b) => b._id === createdBookingId), false);
+
+    // 8. Booking when totalSlot === 0 is blocked
     const bookEmpty = await api('/bookings', {
       method: 'POST',
+      token,
       body: {
         tutorId: createdId,
-        studentName: 'Test Student',
+        studentName: 'Updated Student',
         phone: '+8801700000000',
         clientDate: todayStr,
       },
@@ -173,10 +356,11 @@ async function runTests() {
     assert.equal(bookEmpty.status, 400);
     assert.equal(bookEmpty.data.message, 'No available slots left.');
 
-    // 7. Booking before sessionStartDate is blocked
+    // 9. Booking before sessionStartDate is blocked
     const futureDate = new Date(Date.now() + 86400000 * 5).toISOString().slice(0, 10);
     const futureTutor = await api('/tutors', {
       method: 'POST',
+      token,
       body: {
         tutorName: 'Future Tutor',
         photo: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400',
@@ -195,9 +379,10 @@ async function runTests() {
 
     const bookFuture = await api('/bookings', {
       method: 'POST',
+      token,
       body: {
         tutorId: futureTutor.data.tutor._id,
-        studentName: 'Test Student',
+        studentName: 'Updated Student',
         phone: '+8801700000000',
         clientDate: todayStr,
       },
@@ -205,18 +390,26 @@ async function runTests() {
     assert.equal(bookFuture.status, 400);
     assert.equal(bookFuture.data.message, 'Booking is not available yet for this tutor');
 
-    // 8. Cancel booking PATCH
+    // 10. Cancel booking PATCH (ownership checked)
+    const forbiddenCancel = await api(`/bookings/${bookLast.data.booking._id}`, {
+      method: 'PATCH',
+      token: otherUserToken,
+      body: { bookStatus: 'cancelled' },
+    });
+    assert.equal(forbiddenCancel.status, 403);
+
     const cancelRes = await api(`/bookings/${bookLast.data.booking._id}`, {
       method: 'PATCH',
+      token,
       body: { bookStatus: 'cancelled' },
     });
     assert.equal(cancelRes.status, 200);
     assert.equal(cancelRes.data.booking.bookStatus, 'cancelled');
 
-    // 9. Delete created tutors
-    const del1 = await api(`/tutors/${createdId}`, { method: 'DELETE' });
+    // 11. Delete created tutors
+    const del1 = await api(`/tutors/${createdId}`, { method: 'DELETE', token });
     assert.equal(del1.status, 200);
-    const del2 = await api(`/tutors/${futureTutor.data.tutor._id}`, { method: 'DELETE' });
+    const del2 = await api(`/tutors/${futureTutor.data.tutor._id}`, { method: 'DELETE', token });
     assert.equal(del2.status, 200);
 
     console.log('All MediQueue server integration tests passed!');
@@ -224,6 +417,9 @@ async function runTests() {
     try {
       if (testEmail) {
         await getCollection('users').deleteOne({ email: testEmail }).catch(() => {});
+      }
+      if (googleOnlyEmail) {
+        await getCollection('users').deleteOne({ email: googleOnlyEmail }).catch(() => {});
       }
       if (createdBookingId) {
         await getCollection('bookings').deleteOne({ _id: parseDbId(createdBookingId) }).catch(() => {});

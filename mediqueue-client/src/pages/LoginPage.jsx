@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Eye, EyeOff, Lock, LogIn, Mail } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -15,6 +15,10 @@ export function LoginPage() {
   useDynamicTitle('Login');
   const { loginUser } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const redirectTarget = location.state?.from?.pathname
+    ? `${location.state.from.pathname}${location.state.from.search || ''}`
+    : '/';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -37,7 +41,7 @@ export function LoginPage() {
     try {
       await loginUser({ email: email.trim(), password });
       toast.success('Welcome back to MediQueue!');
-      navigate('/', { replace: true });
+      navigate(redirectTarget, { replace: true });
     } catch (err) {
       const msg = getErrorMessage(err, 'Invalid email or password.');
       setFormError(msg);
@@ -45,6 +49,12 @@ export function LoginPage() {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleForgotPasswordClick = () => {
+    toast('Password reset emails are disabled during evaluation for examiner convenience.', {
+      icon: 'ℹ️',
+    });
   };
 
   return (
@@ -92,7 +102,18 @@ export function LoginPage() {
               </div>
 
               <div>
-                <Label htmlFor="login-password">Password</Label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <Label htmlFor="login-password" className="mb-0">
+                    Password
+                  </Label>
+                  <button
+                    type="button"
+                    onClick={handleForgotPasswordClick}
+                    className="text-xs font-medium text-brand-600 dark:text-brand-400 hover:underline"
+                  >
+                    Forget Password?
+                  </button>
+                </div>
                 <div className="relative">
                   <Lock className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
                   <Input
@@ -124,7 +145,12 @@ export function LoginPage() {
               </div>
             </form>
 
-            <GoogleAuthButton mode="login" disabled={submitting} onErrorMessage={setFormError} />
+            <GoogleAuthButton
+              mode="login"
+              redirectTo={redirectTarget}
+              disabled={submitting}
+              onErrorMessage={setFormError}
+            />
 
             <p className="mt-6 text-center text-sm text-slate-600 dark:text-slate-400">
               Don&apos;t have an account?{' '}

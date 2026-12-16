@@ -1,6 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const { getCollection, parseDbId, serializeDoc } = require('../config/db');
+const { verifyToken } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -17,13 +18,12 @@ function generateSessionToken() {
 
 /**
  * GET /bookings
- * Returns booked sessions (optionally filtered by studentEmail).
+ * Returns only the bookings belonging to the authenticated student.
  */
-router.get('/bookings', async (req, res, next) => {
+router.get('/bookings', verifyToken, async (req, res, next) => {
   try {
     const bookings = getCollection('bookings');
-    const filter = req.query.studentEmail ? { studentEmail: String(req.query.studentEmail).trim().toLowerCase() } : {};
-    const results = await bookings.find(filter).sort({ createdAt: -1 }).toArray();
+    const results = await bookings.find({ studentEmail: req.user.email }).sort({ createdAt: -1 }).toArray();
     res.json(results.map(serializeDoc));
   } catch (err) {
     next(err);
@@ -35,9 +35,9 @@ router.get('/bookings', async (req, res, next) => {
  * Validates slot availability and session start date, atomically decrements totalSlot,
  * and creates a confirmed booking with an auto-generated digital session token.
  */
-router.post('/bookings', async (req, res, next) => {
+router.post('/bookings', verifyToken, async (req, res, next) => {
   try {
-    const { tutorId, studentName, studentEmail, phone, clientDate } = req.body || {};
+    const { tutorId, studentName, phone, clientDate } = req.body || {};
     if (!tutorId || !studentName || !String(studentName).trim() || !phone || !String(phone).trim()) {
       return res.status(400).json({ message: 'Tutor ID, student name, and phone number are required.' });
     }
@@ -93,7 +93,7 @@ router.post('/bookings', async (req, res, next) => {
       availableSchedule: tutor.availableSchedule,
       hourlyFee: tutor.hourlyFee,
       studentName: studentName.trim(),
-      studentEmail: typeof studentEmail === 'string' ? studentEmail.trim().toLowerCase() : '',
+      studentEmail: req.user.email,
       phone: String(phone).trim(),
       sessionToken: generateSessionToken(),
       bookStatus: 'confirmed',
@@ -119,15 +119,18 @@ router.post('/bookings', async (req, res, next) => {
 
 /**
  * PATCH /bookings/:id
- * Updates a booking status to "cancelled" and restores the tutor slot when applicable.
+ * Updates a user's booking status to "cancelled" and restores the tutor slot when applicable.
  */
-router.patch('/bookings/:id', async (req, res, next) => {
+router.patch('/bookings/:id', verifyToken, async (req, res, next) => {
   try {
     const bookings = getCollection('bookings');
     const bookingQuery = { _id: parseDbId(req.params.id) };
     const existing = await bookings.findOne(bookingQuery);
     if (!existing) {
       return res.status(404).json({ message: 'Booking record not found.' });
+    }
+    if (existing.studentEmail !== req.user.email) {
+      return res.status(403).json({ message: 'Forbidden: you can only cancel your own bookings.' });
     }
 
     const nextStatus = (req.body?.bookStatus || 'cancelled').toLowerCase();

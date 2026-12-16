@@ -14,6 +14,7 @@ import {
   Users,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useAuth } from '../context/AuthContext';
 import { useDynamicTitle } from '../components/common/DynamicTitle';
 import { apiClient, getErrorMessage } from '../lib/api';
 import { DEFAULT_TUTOR_IMAGE, formatDisplayDate, toLocalDateKey, toUtcDateKey } from '../lib/utils';
@@ -26,6 +27,7 @@ import { Modal } from '../components/ui/Modal';
 
 export function TutorDetailsPage() {
   const { id } = useParams();
+  const { user } = useAuth();
 
   const [tutor, setTutor] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -33,11 +35,14 @@ export function TutorDetailsPage() {
   const [bookingSubmitting, setBookingSubmitting] = useState(false);
   const [latestBooking, setLatestBooking] = useState(null);
 
-  const [studentName, setStudentName] = useState('');
-  const [studentEmail, setStudentEmail] = useState('');
+  const [studentName, setStudentName] = useState(user?.name || '');
   const [phone, setPhone] = useState('');
 
   useDynamicTitle(tutor ? tutor.tutorName : 'Tutor Details');
+
+  useEffect(() => {
+    setStudentName(user?.name || '');
+  }, [user?.name]);
 
   useEffect(() => {
     let active = true;
@@ -100,7 +105,6 @@ export function TutorDetailsPage() {
       const { data } = await apiClient.post('/bookings', {
         tutorId: tutor._id,
         studentName,
-        studentEmail,
         phone,
         clientDate: toLocalDateKey(new Date()),
       });
@@ -111,8 +115,6 @@ export function TutorDetailsPage() {
       }));
       setLatestBooking(data.booking);
       setModalOpen(false);
-      setStudentName('');
-      setStudentEmail('');
       setPhone('');
 
       if (data.fullyBookedNow) {
@@ -313,13 +315,7 @@ export function TutorDetailsPage() {
 
           <div>
             <Label htmlFor="book-student-email">Student Email</Label>
-            <Input
-              id="book-student-email"
-              type="email"
-              value={studentEmail}
-              onChange={(e) => setStudentEmail(e.target.value)}
-              placeholder="you@example.com"
-            />
+            <Input id="book-student-email" type="email" value={user?.email || ''} readOnly disabled />
           </div>
 
           <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">

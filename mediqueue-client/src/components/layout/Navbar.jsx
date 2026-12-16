@@ -1,41 +1,43 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { BookOpenCheck, LogOut, Menu, Moon, Sun, User, X } from 'lucide-react';
+import {
+  BookOpenCheck,
+  ChevronDown,
+  LogOut,
+  Menu,
+  Moon,
+  PlusCircle,
+  Sun,
+  User,
+  X,
+} from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { Button } from '../ui/Button';
-import { cn } from '../../lib/utils';
-
-function UserIdentity({ user, iconClassName, className }) {
-  const [imgError, setImgError] = useState(false);
-
-  return (
-    <span className={className}>
-      {user.photoURL && !imgError ? (
-        <img
-          src={user.photoURL}
-          alt={user.name || 'User'}
-          referrerPolicy="no-referrer"
-          onError={() => setImgError(true)}
-          className="h-5 w-5 rounded-full object-cover shrink-0"
-        />
-      ) : (
-        <User className={iconClassName} />
-      )}
-      <span className="truncate">{user.name || user.email}</span>
-    </span>
-  );
-}
+import { DEFAULT_AVATAR, cn } from '../../lib/utils';
 
 export function Navbar() {
   const { user, logoutUser } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const dropdownRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const handleLogout = () => {
     logoutUser();
+    setDropdownOpen(false);
     setMobileOpen(false);
     toast.success('Signed out of MediQueue successfully.');
     navigate('/login');
@@ -52,9 +54,13 @@ export function Navbar() {
   const navItems = [
     { to: '/', label: 'Home' },
     { to: '/tutors', label: 'Tutors' },
-    { to: '/add-tutor', label: 'Add Tutor' },
-    { to: '/my-tutors', label: 'My Tutors' },
-    { to: '/my-bookings', label: 'My Booked Sessions' },
+    ...(user
+      ? [
+          { to: '/add-tutor', label: 'Add Tutor' },
+          { to: '/my-tutors', label: 'My Tutors' },
+          { to: '/my-bookings', label: 'My Booked Sessions' },
+        ]
+      : []),
   ];
 
   return (
@@ -80,7 +86,7 @@ export function Navbar() {
             ))}
           </nav>
 
-          {/* Right Controls: Theme Toggle + Auth Links + Mobile Menu */}
+          {/* Right Controls: Theme Toggle + Auth */}
           <div className="flex items-center gap-2.5">
             <button
               type="button"
@@ -103,16 +109,65 @@ export function Navbar() {
                 </Link>
               </div>
             ) : (
-              <div className="hidden sm:flex items-center gap-2.5">
-                <UserIdentity
-                  user={user}
-                  iconClassName="h-3.5 w-3.5 text-brand-600 dark:text-brand-400 shrink-0"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-3 py-1.5 text-sm font-medium text-slate-700 dark:text-slate-200 max-w-[180px]"
-                />
-                <Button variant="outline" size="sm" onClick={handleLogout}>
-                  <LogOut className="h-4 w-4" />
-                  Logout
-                </Button>
+              <div className="relative" ref={dropdownRef}>
+                <button
+                  type="button"
+                  onClick={() => setDropdownOpen((o) => !o)}
+                  className="flex items-center gap-2 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 pr-2.5 hover:border-brand-500 transition"
+                  aria-expanded={dropdownOpen}
+                  aria-label="Open user menu"
+                >
+                  <img
+                    src={user.photoURL || DEFAULT_AVATAR}
+                    alt={user.name || 'User profile'}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.src = DEFAULT_AVATAR;
+                    }}
+                    className="h-8 w-8 rounded-full object-cover"
+                  />
+                  <span className="hidden md:block max-w-[120px] truncate text-sm font-medium text-slate-700 dark:text-slate-200">
+                    {user.name}
+                  </span>
+                  <ChevronDown className="h-4 w-4 text-slate-400" />
+                </button>
+
+                {dropdownOpen && (
+                  <div className="absolute right-0 mt-2 w-60 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2 shadow-xl">
+                    <div className="border-b border-slate-100 dark:border-slate-800 px-3 py-2.5">
+                      <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{user.name}</p>
+                      <p className="truncate text-xs text-slate-500 dark:text-slate-400">{user.email}</p>
+                    </div>
+                    <div className="py-1 space-y-0.5">
+                      <Link
+                        to="/profile"
+                        onClick={() => setDropdownOpen(false)}
+                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                      >
+                        <User className="h-4 w-4 text-brand-600 dark:text-brand-400" />
+                        Profile
+                      </Link>
+                      <Link
+                        to="/add-tutor"
+                        onClick={() => setDropdownOpen(false)}
+                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition lg:hidden"
+                      >
+                        <PlusCircle className="h-4 w-4 text-brand-600 dark:text-brand-400" />
+                        Add Tutor
+                      </Link>
+                    </div>
+                    <div className="border-t border-slate-100 dark:border-slate-800 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+                      >
+                        <LogOut className="h-4 w-4" />
+                        Logout
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -145,7 +200,7 @@ export function Navbar() {
               ))}
             </nav>
 
-            {!user ? (
+            {!user && (
               <div className="flex gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 sm:hidden">
                 <Link to="/login" onClick={() => setMobileOpen(false)} className="flex-1">
                   <Button variant="outline" className="w-full">
@@ -155,18 +210,6 @@ export function Navbar() {
                 <Link to="/register" onClick={() => setMobileOpen(false)} className="flex-1">
                   <Button className="w-full">Register</Button>
                 </Link>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 sm:hidden">
-                <UserIdentity
-                  user={user}
-                  iconClassName="h-4 w-4 text-brand-600 dark:text-brand-400 shrink-0"
-                  className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-200 truncate"
-                />
-                <Button variant="outline" size="sm" onClick={handleLogout}>
-                  <LogOut className="h-4 w-4" />
-                  Logout
-                </Button>
               </div>
             )}
           </div>

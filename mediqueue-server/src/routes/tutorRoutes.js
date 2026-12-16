@@ -1,5 +1,6 @@
 const express = require('express');
 const { getCollection, parseDbId, serializeDoc } = require('../config/db');
+const { verifyToken } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -55,7 +56,7 @@ function validateTutorPayload(body) {
   return null;
 }
 
-function buildTutorDocument(body, isCreate = true) {
+function buildTutorDocument(body, user, isCreate = true) {
   const doc = {
     tutorName: body.tutorName.trim(),
     photo: body.photo.trim(),
@@ -70,8 +71,8 @@ function buildTutorDocument(body, isCreate = true) {
   };
 
   if (isCreate) {
-    doc.creatorEmail = typeof body.creatorEmail === 'string' ? body.creatorEmail.trim().toLowerCase() : '';
-    doc.creatorName = (typeof body.creatorName === 'string' && body.creatorName.trim()) || doc.tutorName;
+    doc.creatorEmail = user.email;
+    doc.creatorName = body.creatorName || user.name || user.email;
     doc.createdAt = new Date();
   } else {
     doc.updatedAt = new Date();
@@ -126,13 +127,12 @@ router.get('/tutors', async (req, res, next) => {
 
 /**
  * GET /my-tutors
- * Returns managed tutor listings (optionally filtered by creatorEmail).
+ * Returns only tutors created by the authenticated user.
  */
-router.get('/my-tutors', async (req, res, next) => {
+router.get('/my-tutors', verifyToken, async (req, res, next) => {
   try {
     const tutors = getCollection('tutors');
-    const filter = req.query.creatorEmail ? { creatorEmail: String(req.query.creatorEmail).trim().toLowerCase() } : {};
-    const results = await tutors.find(filter).sort({ createdAt: -1 }).toArray();
+    const results = await tutors.find({ creatorEmail: req.user.email }).sort({ createdAt: -1 }).toArray();
     res.json(results.map(serializeDoc));
   } catch (err) {
     next(err);
@@ -141,9 +141,9 @@ router.get('/my-tutors', async (req, res, next) => {
 
 /**
  * GET /tutors/:id
- * Returns full details for a single tutor.
+ * Private route returning full details for a single tutor.
  */
-router.get('/tutors/:id', async (req, res, next) => {
+router.get('/tutors/:id', verifyToken, async (req, res, next) => {
   try {
     const tutors = getCollection('tutors');
     const tutor = await tutors.findOne({ _id: parseDbId(req.params.id) });
@@ -158,9 +158,9 @@ router.get('/tutors/:id', async (req, res, next) => {
 
 /**
  * POST /tutors
- * Creates a new tutor listing.
+ * Creates a new tutor listing owned by the authenticated user.
  */
-router.post('/tutors', async (req, res, next) => {
+router.post('/tutors', verifyToken, async (req, res, next) => {
   try {
     const validationError = validateTutorPayload(req.body || {});
     if (validationError) {
@@ -168,7 +168,7 @@ router.post('/tutors', async (req, res, next) => {
     }
 
     const tutors = getCollection('tutors');
-    const doc = buildTutorDocument(req.body, true);
+    const doc = buildTutorDocument(req.body, req.user, true);
     const result = await tutors.insertOne(doc);
     const created = await tutors.findOne({ _id: result.insertedId });
 
@@ -183,9 +183,9 @@ router.post('/tutors', async (req, res, next) => {
 
 /**
  * PUT /tutors/:id
- * Updates a tutor listing.
+ * Updates a tutor listing owned by the authenticated user.
  */
-router.put('/tutors/:id', async (req, res, next) => {
+router.put('/tutors/:id', verifyToken, async (req, res, next) => {
   try {
     const tutors = getCollection('tutors');
     const idQuery = { _id: parseDbId(req.params.id) };
@@ -193,13 +193,16 @@ router.put('/tutors/:id', async (req, res, next) => {
     if (!existing) {
       return res.status(404).json({ message: 'Tutor not found.' });
     }
+    if (existing.creatorEmail !== req.user.email) {
+      return res.status(403).json({ message: 'Forbidden: you can only update tutors you created.' });
+    }
 
     const validationError = validateTutorPayload(req.body || {});
     if (validationError) {
       return res.status(400).json({ message: validationError });
     }
 
-    const updates = buildTutorDocument(req.body, false);
+    const updates = buildTutorDocument(req.body, req.user, false);
     await tutors.updateOne(idQuery, { $set: updates });
     const updated = await tutors.findOne(idQuery);
 
@@ -214,15 +217,18 @@ router.put('/tutors/:id', async (req, res, next) => {
 
 /**
  * DELETE /tutors/:id
- * Deletes a tutor listing.
+ * Deletes a tutor listing owned by the authenticated user.
  */
-router.delete('/tutors/:id', async (req, res, next) => {
+router.delete('/tutors/:id', verifyToken, async (req, res, next) => {
   try {
     const tutors = getCollection('tutors');
     const idQuery = { _id: parseDbId(req.params.id) };
     const existing = await tutors.findOne(idQuery);
     if (!existing) {
       return res.status(404).json({ message: 'Tutor not found.' });
+    }
+    if (existing.creatorEmail !== req.user.email) {
+      return res.status(403).json({ message: 'Forbidden: you can only delete tutors you created.' });
     }
 
     const result = await tutors.deleteOne(idQuery);

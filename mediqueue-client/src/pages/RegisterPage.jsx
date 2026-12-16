@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Eye, EyeOff, Lock, Mail, User, UserPlus } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, Image, Lock, Mail, User, UserPlus, XCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { getErrorMessage } from '../lib/api';
@@ -11,6 +11,18 @@ import { Button } from '../components/ui/Button';
 import { Input, Label } from '../components/ui/Input';
 import { GoogleAuthButton } from '../components/auth/GoogleAuthButton';
 
+function validatePasswordRules(password) {
+  const checks = {
+    hasUpper: /[A-Z]/.test(password),
+    hasLower: /[a-z]/.test(password),
+    minLength: password.length >= 6,
+  };
+  return {
+    ...checks,
+    isValid: checks.hasUpper && checks.hasLower && checks.minLength,
+  };
+}
+
 export function RegisterPage() {
   useDynamicTitle('Register');
   const { registerUser } = useAuth();
@@ -18,37 +30,19 @@ export function RegisterPage() {
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [photoURL, setPhotoURL] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState('');
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const passwordFields = [
-    {
-      id: 'register-password',
-      label: 'Password',
-      placeholder: 'Create a password',
-      value: password,
-      onChange: setPassword,
-      visible: showPassword,
-      onToggle: () => setShowPassword((prev) => !prev),
-    },
-    {
-      id: 'register-confirm-password',
-      label: 'Confirm Password',
-      placeholder: 'Confirm your password',
-      value: confirmPassword,
-      onChange: setConfirmPassword,
-      visible: showConfirmPassword,
-      onToggle: () => setShowConfirmPassword((prev) => !prev),
-    },
-  ];
+  const checks = validatePasswordRules(password);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setFormError('');
+    setPasswordError('');
 
     if (name.trim().length < 2) {
       const msg = 'Full name must be at least 2 characters.';
@@ -56,16 +50,12 @@ export function RegisterPage() {
       toast.error(msg);
       return;
     }
-    if (password.length < 6) {
-      const msg = 'Password must be at least 6 characters long.';
-      setFormError(msg);
-      toast.error(msg);
-      return;
-    }
-    if (password !== confirmPassword) {
-      const msg = 'Passwords do not match.';
-      setFormError(msg);
-      toast.error(msg);
+
+    if (!checks.isValid) {
+      const errorMsg =
+        'Password must be at least 6 characters long and contain both an uppercase and a lowercase letter.';
+      setPasswordError(errorMsg);
+      toast.error(errorMsg);
       return;
     }
 
@@ -74,13 +64,13 @@ export function RegisterPage() {
       await registerUser({
         name: name.trim(),
         email: email.trim(),
+        photoURL: photoURL.trim(),
         password,
-        confirmPassword,
       });
       setName('');
       setEmail('');
+      setPhotoURL('');
       setPassword('');
-      setConfirmPassword('');
       toast.success('Registration successful! Please log in to continue.');
       navigate('/login', { replace: true });
     } catch (err) {
@@ -102,10 +92,10 @@ export function RegisterPage() {
                 Get Started
               </span>
               <h1 className="mt-2 font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
-                Create an Account
+                Register for MediQueue
               </h1>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-                Join MediQueue to discover tutors and reserve your learning sessions.
+                Create your student or tutor account to book and manage classes.
               </p>
             </div>
 
@@ -120,28 +110,28 @@ export function RegisterPage() {
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <Label htmlFor="register-name">Full Name</Label>
+                <Label htmlFor="reg-name">Name</Label>
                 <div className="relative">
                   <User className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
                   <Input
-                    id="register-name"
+                    id="reg-name"
                     type="text"
                     required
                     autoComplete="name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Enter your full name"
+                    placeholder="Your full name"
                     className="pl-10"
                   />
                 </div>
               </div>
 
               <div>
-                <Label htmlFor="register-email">Email</Label>
+                <Label htmlFor="reg-email">Email</Label>
                 <div className="relative">
                   <Mail className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
                   <Input
-                    id="register-email"
+                    id="reg-email"
                     type="email"
                     required
                     autoComplete="email"
@@ -153,32 +143,71 @@ export function RegisterPage() {
                 </div>
               </div>
 
-              {passwordFields.map((field) => (
-                <div key={field.id}>
-                  <Label htmlFor={field.id}>{field.label}</Label>
-                  <div className="relative">
-                    <Lock className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
-                    <Input
-                      id={field.id}
-                      type={field.visible ? 'text' : 'password'}
-                      required
-                      autoComplete="new-password"
-                      value={field.value}
-                      onChange={(e) => field.onChange(e.target.value)}
-                      placeholder={field.placeholder}
-                      className="pl-10 pr-10"
-                    />
-                    <button
-                      type="button"
-                      onClick={field.onToggle}
-                      aria-label={field.visible ? `Hide ${field.label.toLowerCase()}` : `Show ${field.label.toLowerCase()}`}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"
-                    >
-                      {field.visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
+              <div>
+                <Label htmlFor="reg-photo">Photo-URL</Label>
+                <div className="relative">
+                  <Image className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+                  <Input
+                    id="reg-photo"
+                    type="url"
+                    value={photoURL}
+                    onChange={(e) => setPhotoURL(e.target.value)}
+                    placeholder="https://i.ibb.co/your-avatar.jpg"
+                    className="pl-10"
+                  />
                 </div>
-              ))}
+              </div>
+
+              <div>
+                <Label htmlFor="reg-password">Password</Label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+                  <Input
+                    id="reg-password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (passwordError) setPasswordError('');
+                    }}
+                    placeholder="Create a strong password"
+                    className="pl-10 pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+
+                {/* Live Password Validation Checklist */}
+                <ul className="mt-2.5 space-y-1 text-xs">
+                  {[
+                    { ok: checks.hasUpper, label: 'At least one uppercase letter (A-Z)' },
+                    { ok: checks.hasLower, label: 'At least one lowercase letter (a-z)' },
+                    { ok: checks.minLength, label: 'Minimum 6 characters long' },
+                  ].map((rule) => (
+                    <li
+                      key={rule.label}
+                      className={`flex items-center gap-1.5 ${
+                        rule.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {rule.ok ? <CheckCircle2 className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />}
+                      {rule.label}
+                    </li>
+                  ))}
+                </ul>
+
+                {passwordError && (
+                  <p className="mt-2 text-xs font-medium text-rose-600 dark:text-rose-400">{passwordError}</p>
+                )}
+              </div>
 
               <div className="pt-2">
                 <Button type="submit" disabled={submitting} className="w-full" size="lg">
@@ -188,7 +217,12 @@ export function RegisterPage() {
               </div>
             </form>
 
-            <GoogleAuthButton mode="register" disabled={submitting} onErrorMessage={setFormError} />
+            <GoogleAuthButton
+              mode="register"
+              redirectTo="/"
+              disabled={submitting}
+              onErrorMessage={setFormError}
+            />
 
             <p className="mt-6 text-center text-sm text-slate-600 dark:text-slate-400">
               Already have an account?{' '}

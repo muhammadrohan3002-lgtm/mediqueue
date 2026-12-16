@@ -259,6 +259,10 @@ async function connectDB() {
         const db = client.db(dbName);
         await db.command({ ping: 1 });
         await db.collection('users').createIndex({ email: 1 }, { unique: true });
+        await db.collection('users').createIndex(
+          { googleId: 1 },
+          { unique: true, partialFilterExpression: { googleId: { $type: 'string' } } }
+        );
         mongoClient = client;
         activeDb = db;
         usingLocalFallback = false;

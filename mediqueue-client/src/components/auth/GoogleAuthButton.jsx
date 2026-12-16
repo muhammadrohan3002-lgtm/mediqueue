@@ -9,8 +9,8 @@ import { getErrorMessage } from '../../lib/api';
 
 const googleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
 
-export function GoogleAuthButton({ mode = 'login', disabled = false, onErrorMessage }) {
-  const { registerWithGoogle, loginWithGoogle } = useAuth();
+export function GoogleAuthButton({ mode = 'login', redirectTo = '/', disabled = false, onErrorMessage }) {
+  const { loginWithGoogle } = useAuth();
   const { theme } = useTheme();
   const navigate = useNavigate();
   const wrapperRef = useRef(null);
@@ -45,15 +45,11 @@ export function GoogleAuthButton({ mode = 'login', disabled = false, onErrorMess
     onErrorMessage?.('');
     setGoogleSubmitting(true);
     try {
-      if (mode === 'register') {
-        await registerWithGoogle(credential);
-        toast.success('Registration successful! Please log in to continue.');
-        navigate('/login', { replace: true });
-      } else {
-        await loginWithGoogle(credential);
-        toast.success('Signed in with Google successfully!');
-        navigate('/', { replace: true });
-      }
+      await loginWithGoogle(credential);
+      toast.success(
+        mode === 'register' ? 'Authenticated with Google!' : 'Signed in with Google successfully!'
+      );
+      navigate(redirectTo, { replace: true });
     } catch (err) {
       const msg = getErrorMessage(err, 'Google authentication failed. Please try again.');
       onErrorMessage?.(msg);

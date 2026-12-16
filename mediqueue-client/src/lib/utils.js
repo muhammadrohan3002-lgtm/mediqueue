@@ -18,6 +18,9 @@ export const SUBJECT_OPTIONS = [
 
 export const TEACHING_MODE_OPTIONS = ['Online', 'Offline', 'Both'];
 
+export const DEFAULT_AVATAR =
+  'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=400&q=80';
+
 export const DEFAULT_TUTOR_IMAGE =
   'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=800&q=80';
 
