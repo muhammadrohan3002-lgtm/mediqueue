@@ -2,8 +2,21 @@ import axios from 'axios';
 
 export const TOKEN_STORAGE_KEY = 'mediqueue-access-token';
 
+if (import.meta.env.PROD && !import.meta.env.VITE_API_URL) {
+  console.error(
+    '[MediQueue] VITE_API_URL is not configured in production build; defaulting to local fallback URL.'
+  );
+}
+
+const apiBaseUrl = (
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.VITE_API_PORT ? `http://localhost:${import.meta.env.VITE_API_PORT}` : 'http://localhost:5000')
+)
+  .trim()
+  .replace(/\/+$/, '');
+
 export const apiClient = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000',
+  baseURL: apiBaseUrl,
   headers: {
     'Content-Type': 'application/json',
   },

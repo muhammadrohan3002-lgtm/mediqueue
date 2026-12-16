@@ -8,6 +8,7 @@ const tutorRoutes = require('./routes/tutorRoutes');
 const bookingRoutes = require('./routes/bookingRoutes');
 
 const app = express();
+app.set('trust proxy', 1);
 
 const allowedOrigins = Array.from(
   new Set(

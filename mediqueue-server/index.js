@@ -7,7 +7,8 @@ if (require.main === module && !process.env.VERCEL && !process.env.NOW_REGION) {
   ensureReady()
     .then(() => {
       app.listen(port, () => {
-        console.log(`MediQueue server listening on http://localhost:${port}`);
+        const serverUrl = (process.env.SERVER_URL || `http://localhost:${port}`).trim().replace(/\/+$/, '');
+        console.log(`MediQueue server listening on ${serverUrl}`);
       });
     })
     .catch((err) => {
