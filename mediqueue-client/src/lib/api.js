@@ -46,7 +46,7 @@ export function getErrorMessage(error, fallback = 'Something went wrong. Please 
  * Uploads an image file to ImgBB when `VITE_IMGBB_API_KEY` is configured.
  */
 export async function uploadImageToImgBB(file) {
-  const apiKey = import.meta.env.VITE_IMGBB_API_KEY;
+  const apiKey = (import.meta.env.VITE_IMGBB_API_KEY || '').trim();
   if (!apiKey) {
     throw new Error('ImgBB API key is not configured in .env. Please paste an ImgBB/PostImage URL directly.');
   }
