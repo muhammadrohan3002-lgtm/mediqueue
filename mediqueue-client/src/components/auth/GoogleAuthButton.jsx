@@ -1,23 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { GoogleLogin } from '@react-oauth/google';
 import { Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
 import { getErrorMessage } from '../../lib/api';
 
 const googleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
 
 export function GoogleAuthButton({ mode = 'login', redirectTo = '/', disabled = false, onErrorMessage }) {
   const { loginWithGoogle } = useAuth();
-  const { theme } = useTheme();
   const navigate = useNavigate();
   const wrapperRef = useRef(null);
   const [buttonWidth, setButtonWidth] = useState(320);
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = wrapperRef.current;
     if (!el) return;
 
@@ -87,16 +85,21 @@ export function GoogleAuthButton({ mode = 'login', redirectTo = '/', disabled = 
               disabled || googleSubmitting ? 'pointer-events-none opacity-60' : ''
             }`}
           >
-            <GoogleLogin
-              onSuccess={handleSuccess}
-              onError={handleError}
-              text="continue_with"
-              theme={theme === 'dark' ? 'filled_black' : 'outline'}
-              size="large"
-              shape="rectangular"
-              logo_alignment="center"
-              width={buttonWidth}
-            />
+            <div
+              className="inline-flex items-center justify-center overflow-hidden rounded-full shadow-sm"
+              style={{ colorScheme: 'light' }}
+            >
+              <GoogleLogin
+                onSuccess={handleSuccess}
+                onError={handleError}
+                text="continue_with"
+                theme="outline"
+                size="large"
+                shape="pill"
+                logo_alignment="center"
+                width={buttonWidth}
+              />
+            </div>
           </div>
           {googleSubmitting && (
             <p className="flex items-center justify-center gap-1.5 text-xs font-medium text-brand-600 dark:text-brand-400">
