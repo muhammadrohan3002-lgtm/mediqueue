@@ -88,8 +88,8 @@ async function connectDB() {
           deprecationErrors: true,
         },
         maxPoolSize: 10,
-        serverSelectionTimeoutMS: 10000,
-        connectTimeoutMS: 10000,
+        serverSelectionTimeoutMS: 5000,
+        connectTimeoutMS: 5000,
       });
 
       try {
